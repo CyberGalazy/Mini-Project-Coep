@@ -1,0 +1,1032 @@
+================================================================================
+                    RACELINE OPTIMIZATION REPOSITORY
+                        COMPREHENSIVE EXPLANATION
+================================================================================
+
+1. PROJECT OVERVIEW
+================================================================================
+
+This repository contains algorithms that determine the optimal racing line on a 
+race track for autonomous race cars. It can optimize for multiple objectives:
+
+  • Shortest Path - Finds the physically shortest path around the track
+  • Minimum Curvature - Creates the smoothest line (good for corners)
+  • Minimum Time - Calculates the fastest possible lap (time-optimal)
+  • Minimum Time with Powertrain - Considers battery/motor behavior for EVs
+
+The minimum curvature line is close to minimum time in corners but differs when 
+the car's acceleration limits are not fully exploited. Minimum time optimization 
+requires more parameters and computation time.
+
+
+2. PROJECT STRUCTURE
+================================================================================
+
+2.1 MAIN ENTRY POINTS
+---------------------
+  • main_globaltraj.py
+    → General raceline optimizer (main script)
+    → Works with any vehicle configuration
+    
+  • main_globaltraj_f110.py
+    → Adapted version for F1TENTH (Formula 1/10th scale cars)
+    → Optimized for smaller race cars
+    
+  • main_gen_frictionmap.py
+    → Creates friction maps showing grip variations across the track
+    → Used when track surface has different grip levels
+
+
+2.2 CORE MODULES
+----------------
+
+A. helper_funcs_glob/ - Helper Utilities
+   ├── import_track.py
+   │   └── Loads track data from CSV files (x, y, track widths)
+   ├── prep_track.py
+   │   └── Smooths track with spline curves for better optimization
+   ├── interp_track.py
+   │   └── Interpolates track points for consistent spacing
+   ├── export_traj_race.py
+   │   └── Exports the optimized path to CSV format
+   ├── export_traj_ltpl.py
+   │   └── Exports trajectory for local trajectory planner
+   ├── check_traj.py
+   │   └── Validates trajectory doesn't violate constraints
+   ├── calc_min_bound_dists.py
+   │   └── Calculates minimum distances to track boundaries
+   └── result_plots.py
+       └── Creates visualization plots
+
+B. opt_mintime_traj/ - Minimum Time Optimization
+   ├── opt_mintime.py
+   │   └── Main optimization solver (uses CasADi/IPOPT)
+   ├── friction_map_interface.py
+   │   └── Handles variable track grip (friction maps)
+   ├── extract_friction_coeffs.py
+   │   └── Extracts friction coefficients from maps
+   ├── approx_friction_map.py
+   │   └── Approximates friction map for optimization
+   ├── export_mintime_solution.py
+   │   └── Exports mintime solution to files
+   ├── friction_map_plot.py
+   │   └── Visualizes friction maps
+   ├── result_plots_mintime.py
+   │   └── Plots mintime optimization results
+   └── powertrain_src/ - Powertrain Models (for electric vehicles)
+       ├── Battery.py
+       ├── EMachine.py
+       ├── Inverter.py
+       └── Radiators.py
+
+C. frictionmap/ - Friction Map Creation
+   ├── reftrack_functions.py
+   │   └── Functions for reference track handling
+   ├── plot_frictionmap_grid.py
+   │   └── Plots friction map grid
+   └── plot_frictionmap_data.py
+       └── Plots friction coefficient data
+
+
+2.3 DATA FOLDERS
+----------------
+
+  • inputs/tracks/
+    → Contains CSV files with track centerlines
+    → Format: [x_m, y_m, w_tr_right_m, w_tr_left_m]
+    → Examples: berlin_2018.csv, f110_berlin.csv, etc.
+
+  • inputs/frictionmaps/
+    → Contains friction maps showing grip variations
+    → Two files per track: *_tpamap.csv and *_tpadata.json
+    
+  • inputs/veh_dyn_info/
+    → Vehicle dynamics information
+    → ggv.csv - GGV diagram (acceleration limits at different speeds)
+    → ax_max_machines.csv - Maximum acceleration from powertrain
+    
+  • params/
+    → Configuration files with vehicle and optimization parameters
+    → f110.ini - F1TENTH vehicle parameters
+    → racecar.ini - General racecar parameters
+    
+  • maps/
+    → Image and YAML files for SLAM-generated maps
+    → Used when converting SLAM maps to track CSVs
+
+
+3. HOW IT WORKS - STEP BY STEP
+================================================================================
+
+STEP 1: TRACK IMPORT
+--------------------
+  CSV File → Load Track Data → Extract (x, y, left_width, right_width)
+  
+  The track is loaded from a CSV file containing:
+    - Centerline coordinates (x, y)
+    - Track widths on both sides
+    - Optionally: z-coordinate for 3D tracks
+
+
+STEP 2: TRACK PREPARATION
+--------------------------
+  Raw Track Points → Fit Splines (Smooth Curves) → Create Reference Line
+  
+  • Raw track points are irregularly spaced
+  • Spline curves create smooth mathematical representations
+  • Normal vectors are calculated (perpendicular to track at each point)
+  • Reference line with consistent spacing is created
+
+
+STEP 3: OPTIMIZATION
+---------------------
+  Reference Line + Vehicle Limits → Find Optimal Path → Output Raceline
+  
+  The optimizer shifts the path left/right along the track using:
+    - Normal vectors (perpendicular directions)
+    - Alpha values (lateral shift in meters)
+    - Vehicle constraints (width, curvature limits)
+    
+  Optimization Types:
+    a) Shortest Path: Minimize total distance
+    b) Minimum Curvature: Minimize sharp turns
+    c) Minimum Time: Account for physics (fastest lap)
+
+
+STEP 4: VELOCITY PROFILE CALCULATION
+-------------------------------------
+  Optimal Path + Vehicle Dynamics → Calculate Speed → Ensure Feasibility
+  
+  • Calculates maximum safe speed at each point
+  • Considers:
+    - Acceleration limits (GGV diagram)
+    - Curvature (tighter turns = slower)
+    - Tire friction
+    - Drag resistance
+  • Ensures car can physically follow the path
+
+
+STEP 5: TRAJECTORY CREATION & EXPORT
+-------------------------------------
+  Path + Speed + Acceleration → Create Trajectory → Export to CSV
+  
+  Final trajectory contains:
+    - Position (x, y)
+    - Heading (direction)
+    - Curvature (how sharp the turn is)
+    - Velocity (speed)
+    - Acceleration (acceleration/deceleration)
+
+
+4. OPTIMIZATION TYPES EXPLAINED
+================================================================================
+
+4.1 SHORTEST PATH OPTIMIZATION
+-------------------------------
+  Objective: Minimize total distance traveled
+  
+  • Simplest optimization type
+  • Finds geometrically shortest path
+  • Does NOT consider vehicle physics
+  • Fast to compute
+  • Good for basic path planning
+
+
+4.2 MINIMUM CURVATURE OPTIMIZATION
+-----------------------------------
+  Objective: Minimize sharp turns (maximize smoothness)
+  
+  • Creates smoothest possible line
+  • Better for cornering performance
+  • Faster in corners (allows higher speeds)
+  • Does NOT fully exploit acceleration limits
+  • Moderate computation time
+  
+  Variants:
+    - mincurv: Single optimization pass
+    - mincurv_iqp: Iterative quadratic programming (more accurate)
+
+
+4.3 MINIMUM TIME OPTIMIZATION
+------------------------------
+  Objective: Minimize lap time (find fastest possible path)
+  
+  • Most accurate but computationally expensive
+  • Uses advanced optimization (CasADi/IPOPT solver)
+  • Considers ALL vehicle physics:
+    - Acceleration/deceleration limits
+    - Cornering limits (lateral acceleration)
+    - Tire friction (can vary across track)
+    - Vehicle dynamics model (double-track model)
+  • Can handle variable friction maps
+  • Optionally considers powertrain behavior (battery, motor)
+
+
+4.4 POWERTRAIN-AWARE OPTIMIZATION
+----------------------------------
+  Objective: Minimum time while managing energy systems
+  
+  • Considers battery state of charge (SOC)
+  • Models motor heating and power losses
+  • Accounts for inverter efficiency
+  • Important for electric race cars
+  • Requires powertrain parameters
+
+
+5. KEY CONCEPTS AND TERMINOLOGY
+================================================================================
+
+5.1 REFERENCE TRACK (REFTRACK)
+-------------------------------
+  • The original track representation
+  • Contains: [x, y, w_tr_right, w_tr_left]
+  • x, y = centerline coordinates
+  • w_tr_right = width to right boundary
+  • w_tr_left = width to left boundary
+
+
+5.2 NORMAL VECTORS
+------------------
+  • Perpendicular directions to the track at each point
+  • Point to the right side of the track (by convention)
+  • Used to shift path left/right during optimization
+  • Length = 1 (normalized)
+
+
+5.3 ALPHA (ALPHA_OPT)
+---------------------
+  • Lateral shift from reference line (in meters)
+  • Positive alpha = shift right
+  • Negative alpha = shift left
+  • Optimizer finds optimal alpha values at each point
+  • Result: optimal racing line
+
+
+5.4 SPLINES
+-----------
+  • Smooth mathematical curves used to represent the track
+  • B-splines (cubic splines, typically order 3)
+  • Allows smooth optimization (no sharp jumps)
+  • Better than straight-line segments
+  • Can be interpolated to any resolution
+
+
+5.5 GGV DIAGRAM (GRIP/G-G-VELOCITY)
+------------------------------------
+  • Shows maximum acceleration limits at different speeds
+  • Three dimensions: longitudinal (ax), lateral (ay), velocity (v)
+  • Defines the "envelope" of what the car can do
+  • Used to calculate maximum safe speeds
+  • Loaded from inputs/veh_dyn_info/ggv.csv
+
+
+5.6 FRICTION MAPS
+-----------------
+  • Grid-based representation of track grip variations
+  • Different areas have different friction coefficients (μ)
+  • Useful when track has:
+    - Wet/dry sections
+    - Different pavement types
+    - Debris or oil patches
+  • Only used in minimum time optimization
+  • Generated by main_gen_frictionmap.py
+
+
+6. DATA FORMATS
+================================================================================
+
+6.1 INPUT TRACK CSV FORMAT
+---------------------------
+  Format: x_m, y_m, w_tr_right_m, w_tr_left_m
+  
+  Example:
+    x,    y,    right_width, left_width
+    0.0,  0.0,  2.5,         2.5
+    1.0,  0.5,  2.5,         2.5
+    2.0,  1.0,  3.0,         2.0
+    ...
+  
+  Alternative formats accepted:
+    • 3 columns: x, y, total_width (splits equally)
+    • 5 columns: x, y, z, right_width, left_width (ignores z)
+
+
+6.2 OUTPUT TRAJECTORY CSV FORMAT
+---------------------------------
+  Format: s_m, x_m, y_m, psi_rad, kappa_radpm, vx_mps, ax_mps2
+  
+  Columns:
+    • s_m        - Distance along track (meters)
+    • x_m        - X coordinate (meters)
+    • y_m        - Y coordinate (meters)
+    • psi_rad    - Heading angle (radians, -π to +π, 0 = north)
+    • kappa_radpm - Curvature (radians per meter)
+    • vx_mps     - Velocity (meters per second)
+    • ax_mps2    - Acceleration (meters per second²)
+
+
+6.3 PARAMETER FILE FORMAT (.ini)
+---------------------------------
+  Uses INI/ConfigParser format with JSON values
+  
+  Sections:
+    [GENERAL_OPTIONS]
+      - Vehicle parameters (mass, length, width, etc.)
+      - Stepsize options (interpolation spacing)
+      - Spline smoothing parameters
+      
+    [OPTIMIZATION_OPTIONS]
+      - Optimization-specific parameters
+      - Safety margins
+      - Penalty weights
+
+
+7. TYPICAL WORKFLOW
+================================================================================
+
+7.1 FOR NEW TRACK (SLAM-GENERATED MAP)
+---------------------------------------
+  1. Convert SLAM map to track CSV
+     → Run map_converter.ipynb
+     → Creates CSV in inputs/tracks/
+  
+  2. Verify track
+     → Run sanity_check.ipynb
+     → Check track boundaries are correct
+  
+  3. Generate raceline
+     → python main_globaltraj_f110.py --map_name your_track
+     → Output in outputs/your_track/
+
+
+7.2 FOR EXISTING TRACK (CSV FILE)
+----------------------------------
+  1. Place CSV file in inputs/tracks/
+     → Format: x, y, right_width, left_width
+  
+  2. Configure vehicle parameters (optional)
+     → Edit params/f110.ini
+     → Adjust vehicle dimensions, mass, etc.
+  
+  3. Run optimizer
+     → python main_globaltraj_f110.py --map_name track_name
+     → Or: python main_globaltraj_f110.py --map_path /path/to/track.csv
+     → Or: python main_globaltraj.py (edit track_name in file)
+  
+  4. Check results
+     → View plots (if enabled)
+     → Check outputs/track_name/traj_race_cl-*.csv
+
+
+7.3 COMMAND LINE OPTIONS (main_globaltraj_f110.py)
+---------------------------------------------------
+  --map_name     Name of track (looks in inputs/tracks/)
+  --map_path     Full path to track CSV file (optional)
+  --export_path  Where to copy final trajectory (optional)
+  
+  Example:
+    python main_globaltraj_f110.py --map_name f110_berlin
+    python main_globaltraj_f110.py --map_path /path/to/track.csv --export_path /output/path.csv
+
+
+8. PARAMETER CONFIGURATION
+================================================================================
+
+8.1 VEHICLE PARAMETERS (veh_params)
+------------------------------------
+  • v_max        - Maximum vehicle speed (m/s)
+  • length       - Vehicle length (m)
+  • width        - Vehicle width (m)
+  • mass         - Vehicle mass (kg)
+  • dragcoeff    - Drag coefficient (kg·m²/m³)
+  • curvlim      - Maximum curvature vehicle can handle (rad/m)
+  • g            - Gravity acceleration (9.81 m/s²)
+
+
+8.2 OPTIMIZATION OPTIONS
+-------------------------
+  Shortest Path:
+    • width_opt - Vehicle width + safety margin for optimization
+  
+  Minimum Curvature:
+    • width_opt           - Vehicle width + safety margin
+    • iqp_iters_min       - Minimum iterations for iterative optimization
+    • iqp_curverror_allowed - Maximum curvature error tolerance
+  
+  Minimum Time:
+    • width_opt      - Vehicle width + safety margin
+    • penalty_delta  - Smoothness penalty for steering
+    • penalty_F      - Smoothness penalty for force
+    • mue            - Friction coefficient (constant)
+    • var_friction   - Variable friction: None, "linear", or "gauss"
+    • safe_traj      - Enable safety limits on acceleration
+    • limit_energy   - Enable energy consumption limits (for EVs)
+
+
+8.3 STEPSIZE OPTIONS
+---------------------
+  • stepsize_prep              - Spacing for initial interpolation (m)
+  • stepsize_reg               - Spacing during optimization (m)
+  • stepsize_interp_after_opt  - Final output spacing (m)
+  
+  Smaller values = more accurate but slower computation
+  Typical values: 0.1-0.5 m
+
+
+9. VISUALIZATION AND PLOTTING
+================================================================================
+
+Plot Options (set in main script):
+  • raceline            - Show optimized racing line
+  • raceline_curv       - Show curvature profile
+  • racetraj_vel        - Show velocity profile
+  • racetraj_vel_3d     - 3D velocity plot above track
+  • imported_bounds     - Show original track boundaries
+  • mintime_plots       - Detailed mintime optimization plots
+
+
+10. TECHNICAL DETAILS
+================================================================================
+
+10.1 OPTIMIZATION SOLVER (MINIMUM TIME)
+----------------------------------------
+  • Uses CasADi for automatic differentiation
+  • IPOPT solver for nonlinear optimization
+  • Direct orthogonal Gauss-Legendre collocation
+  • Converts optimal control problem → nonlinear program
+  • Handles constraints (track bounds, vehicle limits)
+
+
+10.2 VEHICLE DYNAMICS MODEL
+----------------------------
+  • Double-track model (four wheels)
+  • Quasi-steady state tire load approximation
+  • Nonlinear tire model (Magic Formula)
+  • Considers:
+    - Longitudinal forces (acceleration/braking)
+    - Lateral forces (cornering)
+    - Normal forces (weight distribution)
+    - Tire slip angles
+
+
+10.3 CURVATURE CALCULATION
+---------------------------
+  • Numerical calculation using preview/review distances
+  • Based on heading changes along path
+  • Used to determine maximum safe speeds
+  • Smaller curvature = faster possible speed
+
+
+11. OUTPUT FILES
+================================================================================
+
+11.1 RACE TRAJECTORY (Default)
+-------------------------------
+  File: outputs/<track_name>/traj_race_cl-<timestamp>.csv
+  Format: s_m, x_m, y_m, psi_rad, kappa_radpm, vx_mps, ax_mps2
+  Use: Direct trajectory for racing
+
+
+11.2 LTPL TRAJECTORY (Optional)
+--------------------------------
+  File: outputs/traj_ltpl_cl.csv
+  Format: Reference line + track bounds + normal vectors
+  Use: For local trajectory planner (GraphBasedLocalTrajectoryPlanner)
+
+
+11.3 MINTIME SOLUTION FILES
+----------------------------
+  Location: outputs/<track_name>/mintime-<timestamp>/
+  Contains:
+    • Solution states and controls
+    • Friction coefficient profiles
+    • Optimization statistics
+    • Warm-start files (for faster re-optimization)
+
+
+12. COMMON USE CASES
+================================================================================
+
+12.1 F1TENTH RACING
+--------------------
+  • Use: main_globaltraj_f110.py
+  • Config: params/f110.ini
+  • Track: inputs/tracks/f110_berlin.csv (or your track)
+  • Output: Optimized racing line for 1/10th scale cars
+
+
+12.2 RESEARCH / ALGORITHM DEVELOPMENT
+--------------------------------------
+  • Use: main_globaltraj.py
+  • More configuration options
+  • Can test different optimization types
+  • Detailed debugging and plotting
+
+
+12.3 TRACK ANALYSIS
+--------------------
+  • Generate friction maps for different track conditions
+  • Compare different optimization strategies
+  • Analyze velocity profiles
+  • Validate trajectory feasibility
+
+
+13. TROUBLESHOOTING TIPS
+================================================================================
+
+13.1 COMMON ISSUES
+------------------
+  • "Track file cannot be read"
+    → Check CSV format (must have 3-5 columns)
+    → Verify file path is correct
+  
+  • "Specified config file does not exist"
+    → Check params/ folder exists
+    → Verify parameter file name in script
+  
+  • "Solver failed" or "Optimization failed"
+    → Check vehicle parameters are reasonable
+    → Verify track boundaries are correct
+    → Try simpler optimization (mincurv instead of mintime)
+  
+  • Slow computation
+    → Increase stepsize values in params
+    → Use mincurv instead of mintime
+    → Reduce track resolution
+
+
+13.2 WINDOWS-SPECIFIC ISSUES
+-----------------------------
+  • Visual C++ compiler required for some packages (cvxpy, cython)
+    → Install Visual Studio Build Tools 2019
+    → Select "C++ build tools" option
+  
+  • quadprog problems
+    → Try version 0.1.6 instead of 0.1.7
+
+
+13.3 UBUNTU-SPECIFIC ISSUES
+----------------------------
+  • matplotlib requires tkinter
+    → sudo apt install python3-tk
+  
+  • Python.h required for quadprog
+    → sudo apt install python3-dev
+
+
+14. ADDITIONAL RESOURCES
+================================================================================
+
+14.1 PAPER REFERENCES
+---------------------
+  • Minimum Curvature: Heilmeier, Wischnewski, et al. (2019)
+  • Time-Optimal: Christ, Wischnewski, et al. (2019)
+  • Friction Maps: Hermansdorfer, Betz, et al. (2019)
+  • Powertrain: Herrmann, Passigato, et al. (2020)
+
+14.2 RELATED REPOSITORIES
+--------------------------
+  • trajectory_planning_helpers - Core trajectory planning functions
+  • GraphBasedLocalTrajectoryPlanner - Local path planner
+  • F1TENTH workspace - Complete racing stack
+
+
+15. QUICK REFERENCE
+================================================================================
+
+Main Scripts:
+  main_globaltraj.py          - General raceline optimizer
+  main_globaltraj_f110.py     - F1TENTH-specific version
+  main_gen_frictionmap.py     - Generate friction maps
+
+Key Folders:
+  inputs/tracks/              - Track CSV files
+  inputs/frictionmaps/        - Friction map data
+  inputs/veh_dyn_info/        - Vehicle dynamics files
+  params/                     - Configuration files
+  outputs/                    - Generated trajectories
+
+Key Parameters File:
+  params/f110.ini             - F1TENTH vehicle config
+
+Common Commands:
+  python main_globaltraj_f110.py --map_name f110_berlin
+  python main_gen_frictionmap.py
+
+Output Location:
+  outputs/<track_name>/traj_race_cl-<timestamp>.csv
+
+
+16. SLAM INTEGRATION AND SYSTEM ARCHITECTURE
+================================================================================
+
+This section explains how to connect the raceline optimization repository with
+SLAM (Simultaneous Localization and Mapping) systems to create a complete
+autonomous racing pipeline.
+
+
+16.1 COMPLETE SYSTEM ARCHITECTURE
+----------------------------------
+
+┌─────────────┐
+│  Simulator  │  (Gazebo, F1TENTH Simulator, etc.)
+└──────┬──────┘
+       │
+       ↓
+┌─────────────┐
+│   Sensors   │  (LIDAR, Camera, IMU, etc.)
+└──────┬──────┘
+       │
+       ↓
+┌─────────────────────────┐
+│   SLAM / Localization   │  (slam_toolbox, AMCL, etc.)
+│   - Builds Map          │
+│   - Tracks Position     │
+└──────┬──────────────────┘
+       │
+       ↓                    ┌──────────────────────────────┐
+┌──────────────────────────┤   MAP CONVERTER              │
+│                          │   (map_converter.ipynb)      │
+│   PATH PLANNER           │   - SLAM map (.pgm/.yaml)   │
+│   (Python)               │   → Track CSV                │
+│   ┌──────────────────┐   └──────────────────────────────┘
+│   │ Raceline Optimizer│
+│   │ (This Repository) │
+│   └──────────────────┘
+└──────┬──────────────────┘
+       │
+       ↓
+┌─────────────────────────┐
+│  CONTROLLER (Python)    │  (Pure Pursuit, PID, MPC)
+│  - Follows Trajectory   │
+└──────┬──────────────────┘
+       │
+       ↓
+┌─────────────┐
+│  Car Moves  │
+└─────────────┘
+
+
+16.2 CONNECTION POINTS EXPLAINED
+---------------------------------
+
+16.2.1 SLAM → Path Planner Connection
+--------------------------------------
+
+SLAM Output:
+  • Map Image: .pgm or .png file (occupancy grid)
+  • Map Metadata: .yaml file (resolution, origin, etc.)
+  • Live Pose: Current vehicle position (x, y, heading) in map frame
+
+Conversion Process (map_converter.ipynb):
+  SLAM Map (.pgm + .yaml)
+          ↓
+  1. Load map image & metadata
+          ↓
+  2. Euclidean Distance Transform (find distance to walls)
+          ↓
+  3. Skeletonization (extract centerline)
+          ↓
+  4. DFS traversal (order points along track)
+          ↓
+  5. Coordinate transformation (pixel → meter frame)
+          ↓
+  Track CSV (x, y, right_width, left_width)
+          ↓
+  Saved to: inputs/tracks/<map_name>.csv
+
+
+16.2.2 Path Planner (This Repository)
+--------------------------------------
+
+Two Phases:
+
+A) Offline Planning (Before Racing):
+    Input:  Track CSV from SLAM map
+    Process: Optimize raceline (runs once per track)
+    Output: Optimal trajectory CSV
+    
+B) Online Usage (During Racing):
+    Input:  Vehicle pose from localization + pre-computed trajectory
+    Process: Find closest point on trajectory, select target waypoint
+    Output: Target waypoint for controller
+
+
+16.2.3 Path Planner → Controller Connection
+--------------------------------------------
+
+Raceline Optimizer Output:
+  traj_race_cl.csv format:
+  s_m, x_m, y_m, psi_rad, kappa_radpm, vx_mps, ax_mps2
+
+Controller Needs:
+  • Current vehicle pose: From localization (SLAM/localization)
+  • Target waypoint: From trajectory (raceline optimizer)
+  • Lookahead distance: Controller parameter
+
+Controller Logic:
+  1. Get current position (x_car, y_car, psi_car) from Localization
+  2. Find closest point on trajectory
+  3. Select target waypoint (current + lookahead distance)
+  4. Calculate steering command (Pure Pursuit)
+  5. Calculate throttle/brake command (from trajectory vx, ax)
+
+
+16.3 DETAILED DATA FLOW
+------------------------
+
+16.3.1 Phase 1: Map Building (One-Time Setup)
+----------------------------------------------
+
+SLAM Process:
+┌─────────────────────────────────────────────────┐
+│ 1. Sensors collect data (LIDAR scans, etc.)     │
+│ 2. SLAM builds map (.pgm + .yaml files)         │
+│ 3. Map saved to: maps/<map_name>.pgm            │
+│                  maps/<map_name>.yaml           │
+└─────────────────────────────────────────────────┘
+              ↓
+┌─────────────────────────────────────────────────┐
+│ MAP CONVERTER (map_converter.ipynb)             │
+│ - Reads .pgm + .yaml                            │
+│ - Extracts centerline using skeletonization     │
+│ - Calculates track widths from distance         │
+│ - Transforms coordinates (pixel → meters)       │
+│ - Outputs: inputs/tracks/<map_name>.csv         │
+└─────────────────────────────────────────────────┘
+              ↓
+┌─────────────────────────────────────────────────┐
+│ SANITY CHECK (sanity_check.ipynb)               │
+│ - Visualizes centerline over map                │
+│ - Verifies track boundaries are correct         │
+└─────────────────────────────────────────────────┘
+              ↓
+┌─────────────────────────────────────────────────┐
+│ RACELINE OPTIMIZER (main_globaltraj_f110.py)    │
+│ - Reads track CSV                                │
+│ - Optimizes racing line                          │
+│ - Outputs: outputs/<map_name>/traj_race_cl.csv  │
+└─────────────────────────────────────────────────┘
+
+
+16.3.2 Phase 2: Real-Time Racing (Runtime)
+-------------------------------------------
+
+┌─────────────────────────────────────────────────┐
+│ LOCALIZATION (Running continuously)              │
+│ - Gets sensor data                               │
+│ - Matches against SLAM map                       │
+│ - Outputs: Current pose (x, y, psi, v)          │
+└─────────────────────────────────────────────────┘
+              ↓ (publishes pose)
+┌─────────────────────────────────────────────────┐
+│ PATH PLANNER NODE (Python)                      │
+│ - Loads pre-computed trajectory CSV              │
+│ - Receives current pose from Localization       │
+│ - Finds closest point on trajectory              │
+│ - Selects target waypoint (lookahead distance)   │
+│ - Outputs: Target waypoint (x, y, v_target)     │
+└─────────────────────────────────────────────────┘
+              ↓ (publishes target waypoint)
+┌─────────────────────────────────────────────────┐
+│ CONTROLLER NODE (Python)                        │
+│ - Receives target waypoint from Path Planner    │
+│ - Receives current pose from Localization       │
+│ - Calculates steering angle (Pure Pursuit)      │
+│ - Calculates throttle/brake (from v_target)     │
+│ - Outputs: Steering command, Throttle command   │
+└─────────────────────────────────────────────────┘
+              ↓ (publishes commands)
+┌─────────────────────────────────────────────────┐
+│ VEHICLE ACTUATORS                                │
+│ - Steering motor                                 │
+│ - Throttle/Brake                                 │
+└─────────────────────────────────────────────────┘
+
+
+16.4 IMPLEMENTATION STRATEGIES
+-------------------------------
+
+16.4.1 Option 1: Offline + Online Separation (Recommended)
+-----------------------------------------------------------
+
+Setup (Offline, Once Per Track):
+  1. SLAM builds map → .pgm + .yaml files
+  2. Convert map → track CSV (map_converter.ipynb)
+  3. Optimize raceline → trajectory CSV (main_globaltraj_f110.py)
+  4. Store trajectory CSV in ROS package or accessible path
+
+Runtime (Online):
+  1. Localization continuously provides vehicle pose
+  2. Path Planner Node reads trajectory CSV, selects waypoint
+  3. Controller follows waypoint
+
+Benefits:
+  • Fast online computation (no optimization needed)
+  • Trajectory can be pre-validated and tested
+  • Separation of concerns (planning vs. control)
+
+
+16.4.2 Option 2: Fully Online (For Dynamic Tracks)
+---------------------------------------------------
+
+Runtime:
+  1. SLAM continuously updates map
+  2. Periodically convert map → track CSV (automated)
+  3. Re-optimize raceline (or use incremental updates)
+  4. Update trajectory for controller
+
+Benefits:
+  • Adapts to track changes automatically
+  • More complex implementation
+  • Computationally expensive (optimization at runtime)
+
+
+16.5 DATA FORMATS AND INTERFACES
+---------------------------------
+
+16.5.1 Interface 1: SLAM → Map Converter
+-----------------------------------------
+
+Input:
+  - map_image: .pgm or .png (grayscale occupancy grid)
+  - map_yaml: .yaml (resolution, origin, etc.)
+
+Output:
+  - track_csv: inputs/tracks/<name>.csv
+    Format: x_m, y_m, w_tr_right_m, w_tr_left_m
+
+
+16.5.2 Interface 2: Map Converter → Raceline Optimizer
+-------------------------------------------------------
+
+Input:
+  - track_csv: inputs/tracks/<name>.csv
+  - vehicle_params: params/f110.ini
+
+Output:
+  - trajectory_csv: outputs/<name>/traj_race_cl-<timestamp>.csv
+    Format: s_m, x_m, y_m, psi_rad, kappa_radpm, vx_mps, ax_mps2
+
+
+16.5.3 Interface 3: Raceline Optimizer → Path Planner Node
+------------------------------------------------------------
+
+Input (at startup):
+  - trajectory_csv: Pre-loaded into memory
+
+Input (at runtime):
+  - vehicle_pose: ROS message (geometry_msgs/PoseStamped)
+    Contains: x, y, z, quaternion (or just x, y, yaw)
+
+Output:
+  - target_waypoint: ROS message (custom message)
+    Contains: x, y, v_target, curvature
+
+
+16.5.4 Interface 4: Path Planner → Controller
+----------------------------------------------
+
+Input:
+  - vehicle_pose: Current position (x, y, yaw)
+  - target_waypoint: Goal position (x, y, v_target)
+
+Output:
+  - steering_command: ROS message (std_msgs/Float64 or custom)
+  - throttle_command: ROS message (std_msgs/Float64 or custom)
+
+
+16.6 ROS INTEGRATION POINTS
+----------------------------
+
+16.6.1 Topic Structure (Suggested)
+-----------------------------------
+
+/slam/map_image        → [OccupancyGrid]        (from SLAM)
+/localization/pose     → [PoseStamped]         (from Localization)
+/path_planner/waypoint → [PoseStamped + Float] (from Path Planner)
+/controller/steering   → [Float64]             (to Vehicle)
+/controller/throttle   → [Float64]             (to Vehicle)
+
+
+16.6.2 Path Planner Node Pseudocode
+------------------------------------
+
+class PathPlannerNode:
+    def __init__(self):
+        # Load pre-computed trajectory CSV
+        self.trajectory = load_trajectory_csv(
+            "outputs/track/traj_race_cl.csv")
+        self.lookahead_distance = 2.0  # meters
+        
+    def pose_callback(self, msg):
+        # Get current vehicle pose from localization
+        current_x = msg.pose.position.x
+        current_y = msg.pose.position.y
+        current_yaw = quaternion_to_yaw(msg.pose.orientation)
+        
+        # Find closest point on trajectory
+        closest_idx = find_closest_point(
+            current_x, current_y, self.trajectory)
+        
+        # Select target waypoint (lookahead distance ahead)
+        target_idx = find_lookahead_point(
+            closest_idx, self.lookahead_distance, self.trajectory)
+        target_waypoint = self.trajectory[target_idx]
+        
+        # Publish target waypoint
+        publish_waypoint(target_waypoint)
+
+
+16.7 FILE ORGANIZATION IN ROS
+------------------------------
+
+Suggested ROS Workspace Structure:
+
+f1tenth_ws/
+├── src/
+│   ├── slam_toolbox/          (SLAM mapping)
+│   ├── localization/          (AMCL or custom localization)
+│   ├── path_planner/          (NEW: Path planner node)
+│   │   ├── scripts/
+│   │   │   └── path_planner_node.py  (Loads trajectory CSV)
+│   │   ├── trajectories/      (Store trajectory CSVs)
+│   │   └── package.xml
+│   ├── controller/            (Pure Pursuit, PID, etc.)
+│   └── raceline_optimizer/    (This repository - for offline use)
+│       ├── inputs/tracks/     (Track CSVs from SLAM)
+│       ├── outputs/           (Optimized trajectories)
+│       └── main_globaltraj_f110.py
+
+
+16.8 MAP CONVERTER PROCESS DETAILS
+-----------------------------------
+
+The map_converter.ipynb notebook performs these steps:
+
+1. Load Map Files:
+   - Reads .pgm/.png image (occupancy grid)
+   - Reads .yaml file (metadata: resolution, origin)
+
+2. Process Image:
+   - Convert to binary (walls vs. drivable space)
+   - Apply Euclidean Distance Transform (distance to walls)
+
+3. Extract Centerline:
+   - Skeletonization algorithm (find centerline of track)
+   - Removes branches and noise
+
+4. Order Points:
+   - Depth-First Search (DFS) to order points sequentially
+   - Follows track from start to finish
+
+5. Calculate Track Widths:
+   - Distance transform provides width at each point
+   - Extract left and right widths
+
+6. Transform Coordinates:
+   - Convert pixel coordinates to meters
+   - Apply origin offset from YAML
+   - Scale by resolution
+
+7. Export CSV:
+   - Format: x_m, y_m, w_tr_right_m, w_tr_left_m
+   - Save to inputs/tracks/<map_name>.csv
+
+
+16.9 SUMMARY: HOW EVERYTHING CONNECTS
+--------------------------------------
+
+1. SLAM creates map → .pgm + .yaml files
+
+2. Map Converter extracts track → track.csv file
+   (Uses: map_converter.ipynb)
+
+3. Raceline Optimizer plans path → trajectory.csv
+   (Uses: main_globaltraj_f110.py - runs OFFLINE)
+
+4. Path Planner Node selects waypoints → target waypoint
+   (Uses: trajectory.csv - runs ONLINE)
+
+5. Controller follows waypoints → steering/throttle commands
+   (Uses: Pure Pursuit, PID, etc.)
+
+6. Vehicle executes commands → car moves
+
+
+Key Insight:
+  This repository bridges SLAM and Controller:
+  • SLAM provides the map
+  • This repository converts map → optimized racing line
+  • Path Planner Node uses racing line to select waypoints
+  • Controller follows waypoints to drive the car
+
+The raceline optimization happens OFFLINE (before racing) to create the
+optimal path. During racing, a lightweight Path Planner Node selects the
+appropriate waypoint from the pre-computed trajectory based on current
+vehicle position.
+
+
+================================================================================
+                              END OF DOCUMENTATION
+================================================================================

@@ -1,0 +1,19 @@
+# ROS Nodes Requirements
+# Python packages required for path_planner_node and pure_pursuit_controller_node
+
+# Core Python Libraries
+numpy>=1.18.1
+pandas>=1.0.0
+
+# ROS Python Dependencies (usually installed with ROS)
+# These are ROS packages, not PyPI packages:
+# - rospy (from ros-<distro>-ros-core)
+# - tf (from ros-<distro>-tf or ros-<distro>-python-tf2)
+# - geometry_msgs (from ros-<distro>-geometry-msgs)
+# - std_msgs (from ros-<distro>-std-msgs)
+
+# Note: ROS packages must be installed via apt (Ubuntu) or ROS package manager
+# Example: sudo apt-get install ros-noetic-ros-core ros-noetic-tf ros-noetic-geometry-msgs
+
+# Optional: For development/debugging
+matplotlib>=3.3.1  # For plotting trajectories (optional)
